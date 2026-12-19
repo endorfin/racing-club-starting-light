@@ -1,0 +1,6 @@
+build/
+dist/
+site/firmware/
+firmware/starting-light/src/page.h
+firmware/starting-light/src/signing_key.h
+.DS_Store

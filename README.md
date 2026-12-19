@@ -1,0 +1,183 @@
+# Startampel
+
+Eine Startampel für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de): ein ESP32-C6 mit kleinem Display, der Countdown, Start, Flaggen und Zieldurchfahrt zeigt. Die App steuert sie per Bluetooth.
+
+<img src="images/starting-light-1.jpg" height="150" /> <img src="images/starting-light-2.jpg" height="150" /> <img src="images/starting-light-3.jpg" height="150" />
+
+## Was du brauchst
+
+- einen ESP32-C6 mit 1,47"-Display (ST7789, 172 × 320) und SD-Kartenslot, zum Beispiel den Waveshare ESP32-C6-LCD-1.47
+- eine SD-Karte, FAT32 formatiert
+- ein USB-Kabel, das auch Daten überträgt
+- einen Computer mit Chrome oder Edge, nur zum Aufspielen
+
+## Einrichten
+
+### 1. Firmware aufspielen
+
+1. Schließ den ESP per USB an und öffne **[die Seite zum Aufspielen](https://endorfin.github.io/racing-club-starting-light/)** in Chrome oder Edge.
+2. Klick auf „Aufspielen“ und wähl den ESP im Fenster des Browsers aus.
+
+War schon eine Startampel drauf, bleiben WLAN und Einstellungen erhalten.
+
+### 2. Mit dem WLAN verbinden
+
+Nach dem Aufspielen fragt die Seite nach deinem WLAN und dem Kennwort. Klick auf „Verbinden“, die Startampel bekommt die Daten über das USB-Kabel.
+
+Erscheint das Formular nicht, geht es über das WLAN der Startampel:
+
+1. Die Seite zeigt dir Name und Kennwort eines WLANs, das die Startampel geöffnet hat. Verbinde dich damit.
+2. Öffne die Einrichtung unter <http://192.168.4.1>.
+3. Klick neben „WLAN“ auf „Suchen“, wähl dein WLAN, trag das Kennwort ein und klick auf „Speichern und neu starten“.
+
+WLAN und SmartRace-WebSocket lassen sich auch in der App unter Einstellungen → Geräte & Verbindungen per Bluetooth eintragen.
+
+### 3. SD-Karte
+
+Lad auf der Seite zum Aufspielen die Bilder, entpack sie auf die SD-Karte und steck sie in die Startampel.
+
+Im Ordner `sponsor/` liegen Werbebanner, die sich nach 30 Sekunden ohne Rennen alle 3 Sekunden abwechseln. Eigene legst du als PNG (172 × 320) dazu, nicht gewünschte löschst du.
+
+## Die Seite der Startampel
+
+Steckt die Startampel noch am Computer, zeigt dir die Seite zum Aufspielen einen Knopf dafür. Sonst steht ihre Adresse in deinem Router unter `Starting-Light`.
+
+Dort siehst du, ob SD-Karte, WLAN, SmartRace und App verbunden sind. Unter „Anzeige“ stellst du ein, auf welcher Seite der USB-Anschluss ist, und die Helligkeit; „Ampel testen“ spielt einmal den Start ab. Unter „Einstellungen“ trägst du WLAN und den SmartRace-WebSocket ein.
+
+Die BOOT-Taste schaltet die Helligkeit in 10-%-Schritten weiter.
+
+## Aktualisieren
+
+Gibt es eine neue Version, zeigt die Seite der Startampel sie an. Klick auf „Installieren“, das dauert etwa eine Minute. WLAN und Einstellungen bleiben erhalten. Von selbst aktualisiert sich die Startampel nie.
+
+Läuft die neue Version nicht richtig, kehrt die Startampel zur alten zurück.
+
+Alle Versionen stehen unter [Releases](https://github.com/endorfin/racing-club-starting-light/releases).
+
+## Wenn etwas nicht geht
+
+| Anzeige                         | Was hilft                                                                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| „Keine SD-Karte“                | Steck die Karte mit den Bildern ein und zieh kurz den Strom.                                              |
+| „SmartRace nicht erreichbar“    | Prüf, ob SmartRace läuft und die Adresse des WebSockets stimmt.                                           |
+| Seite nicht erreichbar          | Findet die Startampel 30 Sekunden lang kein WLAN, öffnet sie wieder das Einrichtungs-WLAN aus Schritt 2. |
+
+Ohne die Seite geht es auch mit dem [esptool](https://espressif.github.io/esptool-js/): [`starting-light-setup.bin`](https://github.com/endorfin/racing-club-starting-light/releases/latest/download/starting-light-setup.bin) an Adresse `0x0` aufspielen. Das löscht WLAN und Einstellungen.
+
+Andere Probleme melde bitte als [Issue](https://github.com/endorfin/racing-club-starting-light/issues).
+
+## Bluetooth
+
+Gerätename `Starting-Light`, Nordic-UART-Schema mit eigener UUID-Variante:
+
+|                  | UUID                                   |
+| ---------------- | -------------------------------------- |
+| Service          | `6E400001-B5A3-F393-E0A9-E50E24DCCA9F` |
+| RX (Write)       | `6E400002-B5A3-F393-E0A9-E50E24DCCA9F` |
+| TX (Read/Notify) | `6E400003-B5A3-F393-E0A9-E50E24DCCA9F` |
+
+| Kommando                         | Wirkung                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| `CMD_GET_CONFIG`                 | Konfiguration abfragen                                                       |
+| `CMD_GET_WIFI`                   | WLAN-Name und Kennwort abfragen                                              |
+| `CMD_SET_WIFI:<ssid>,<password>` | WLAN setzen                                                                  |
+| `CMD_GET_WEBSOCKET_SERVER`       | WebSocket-Server abfragen                                                    |
+| `CMD_SET_WEBSOCKET_SERVER:<url>` | WebSocket-Server setzen                                                      |
+| `CMD_SAVE_SETTINGS`              | Einstellungen speichern                                                      |
+| `CMD_REBOOT`                     | Neu starten                                                                  |
+| `CMD_GET_MAC`                    | Bluetooth-Adresse abfragen                                                   |
+| `CMD_GET_VERSION`                | Version abfragen                                                             |
+| `CMD_STATUS_SET:<status>`        | `idle`, `prepare_for_start`, `starting`, `running`, `suspended` oder `ended` |
+| `CMD_COUNTDOWN_SET:<pattern>`    | Lampen setzen, 7-stelliges Muster, z. B. `1111100`                           |
+| `CMD_SET_ROTATION:<0\|1>`        | Display um 180° drehen, `1` = USB-Anschluss rechts                           |
+| `CMD_SET_IDLE`                   | Zurück in den Ruhezustand                                                    |
+| `CMD_YELLOW_FLAG`                | Gelbe Flagge (im Status `suspended`)                                         |
+| `CMD_RED_FLAG`                   | Rote Flagge (im Status `suspended`)                                          |
+| `CMD_FINISH_RACE`                | Zieldurchfahrt zeigen                                                        |
+
+Mit WLAN und SmartRace-WebSocket folgt die Startampel zusätzlich der Startsequenz von SmartRace, Safety-Car, Rennende und Reset. Reißt die Verbindung ab, versucht sie es alle 10 Sekunden neu.
+
+## Entwickeln
+
+### Aufbau
+
+| Datei                                   | Aufgabe                                                   |
+| --------------------------------------- | --------------------------------------------------------- |
+| `firmware/starting-light/*.ino`         | Anzeige, Bluetooth, WebSocket                             |
+| `firmware/starting-light/src/network.*` | WLAN, Einrichtungs-WLAN, WLAN über das USB-Kabel          |
+| `firmware/starting-light/src/web.*`     | Die Seite des Geräts und ihre API, Quelle in `page.html`  |
+| `firmware/starting-light/src/update.*`  | Updates übers WLAN, Signaturprüfung, Rückfall             |
+| `firmware/starting-light/partitions.csv`| Speicheraufteilung, endgültig (siehe unten)               |
+| `firmware/signing-key.pub.pem`          | Öffentlicher Schlüssel, steckt in jeder Firmware          |
+| `site/`                                 | Seite zum Aufspielen                                      |
+| `version.txt`                           | Version, setzt `release.sh`                               |
+
+### Bauen und per USB aufspielen
+
+```bash
+./build.sh
+esptool.py --chip esp32c6 write_flash 0x0 dist/starting-light-setup.bin
+```
+
+Braucht `arduino-cli`. Core- und Bibliotheksversionen stehen fest in `build.sh`. Es erzeugt aus `page.html` und dem öffentlichen Schlüssel die Header `src/page.h` und `src/signing_key.h`; ohne `build.sh` baut der Sketch nicht.
+
+`node firmware/preview.mjs` zeigt die Seite des Geräts ohne Gerät unter <http://127.0.0.1:4752>, `?state=wifi`, `update`, `loading`, `failed`, `card`, `race`, `down` wählen Zustände.
+
+### Veröffentlichen
+
+```bash
+./release.sh --dry-run 3.0.0                 # nur bauen und signieren
+./release.sh 3.1.0 "Was ist neu, ein Satz"   # bauen, signieren, veröffentlichen
+```
+
+Vorher muss die Firmware committet sein, danach `version.txt`. Das Skript bricht ab, wenn die Version nicht neuer ist als die letzte oder der Schlüssel nicht zu `firmware/signing-key.pub.pem` passt.
+
+Je Release entstehen fünf Dateien. Die Namen der Updates stehen fest in jeder ausgelieferten Firmware und dürfen sich nicht ändern:
+
+| Datei                       | Wofür                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| `version.txt`               | Danach fragt jede Startampel 30 Sekunden nach dem Start und dann täglich                  |
+| `starting-light.bin`        | Das Update übers WLAN                                                                     |
+| `starting-light.sig`        | Signatur über `racing-club-starting-light <Version> <SHA-256 der .bin>`                   |
+| `starting-light-setup.bin`  | Erstes Aufspielen per USB ab `0x0`, ganz geschrieben löscht es WLAN und Einstellungen    |
+| `starting-light-sdcard.zip` | Bilder für die SD-Karte                                                                   |
+
+Ein Release ist sofort für alle da. Zurückziehen hilft nur, wer noch nicht installiert hat: Eine ältere Version nimmt keine Startampel an. Ein Fehler braucht also eine neue, höhere Version.
+
+### Signierschlüssel
+
+`~/.config/racing-club-starting-light/signing-key.pem` (ECDSA P-256), nur auf dem Mac, nie im Repo und nie auf GitHub. **Geht er verloren, muss jede Startampel für ein Update ans USB-Kabel.** Eine Kopie gehört in den Passwortmanager. Ein anderer Ort geht über `STARTING_LIGHT_KEY`.
+
+### So läuft ein Update
+
+1. Die Seite zeigt die neue Version an, das Mitglied klickt auf „Installieren“. Von selbst aktualisiert sich eine Startampel nie, sie könnte mitten im Rennen neu starten.
+2. Die Startampel trennt die Verbindung zu SmartRace und lädt in den freien der beiden Speicherplätze, bei Abbruch bis zu dreimal. Sie nimmt nur an, was mit unserem Schlüssel signiert und neuer ist.
+3. Nach dem Neustart läuft die neue Version auf Probe. Erreicht sie das WLAN und läuft eine Minute, bleibt sie. Stürzt sie ab oder findet sie fünf Minuten kein WLAN, kommt die alte zurück.
+
+Bootloader und `partitions.csv` lassen sich übers WLAN nicht ändern. Wer sie anfasst, braucht für jede ausgelieferte Startampel ein USB-Kabel. Ein App-Platz hat 1,875 MB.
+
+### Seite zum Aufspielen
+
+`site/flash.js` hängt an dieser Firmware: an den Adressen aus `partitions.csv` (WLAN und Einstellungen liegen bei `0x9000`–`0xE000`), an den Logzeilen `SETUP: join "…" with password …` und `ONLINE http://…` und an der Einrichtung über USB:
+
+- Die Seite schickt eine Zeile `CONFIG {"ssid":…,"password":…}`.
+- Die Startampel antwortet mit `CONFIG: trying` und probiert das WLAN bis zu 30 Sekunden. Kommt sie hinein, speichert sie, meldet `CONFIG: saved` und startet neu. Sonst bleibt alles beim Alten und sie meldet `CONFIG: failed network`, `password` oder `other`.
+
+Jedes Release und jeder Push auf `main` unter `site/` stellt die Seite mit der neuesten Firmware neu bereit.
+
+### API der Seite
+
+Nur über die IP-Adresse des Geräts, `POST` nur mit `Content-Type: application/json`.
+
+| Anfrage         | Wirkung                                                               |
+| --------------- | --------------------------------------------------------------------- |
+| `GET /status`   | Zustand, Version, Einstellungen, `update` nur wenn es eins gibt       |
+| `POST /display` | `rotated`, `brightness` (10–100); gilt sofort und bleibt gespeichert  |
+| `POST /test`    | spielt einmal den Start ab                                            |
+| `POST /config`  | `ssid`, `password`, `websocket`; speichert und startet neu            |
+| `POST /scan`    | sucht nach WLANs, `[{ssid, rssi, secure}]`, das stärkste zuerst       |
+| `POST /update`  | installiert die angebotene Version                                    |
+
+## Herkunft
+
+Die Startampel stammt aus [RaceCollection](https://github.com/MJPees/RaceCollection) von Marc Pees und steht wie dort unter der [MIT-Lizenz](LICENSE).
