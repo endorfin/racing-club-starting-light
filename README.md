@@ -1,6 +1,6 @@
 # Startampel
 
-Eine Startampel für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de): ein ESP32-C6 mit kleinem Display, der Countdown, Start, Flaggen und Zieldurchfahrt zeigt. Die App steuert sie per Bluetooth.
+Eine Startampel für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de): ein ESP32-C6 mit kleinem Display, der Countdown, Start, Flaggen und Zieldurchfahrt zeigt. Der Racing Club steuert sie per Bluetooth.
 
 <img src="images/starting-light-1.jpg" height="150" /> <img src="images/starting-light-2.jpg" height="150" /> <img src="images/starting-light-3.jpg" height="150" />
 
@@ -30,7 +30,7 @@ Erscheint das Formular nicht, geht es über das WLAN der Startampel:
 2. Öffne die Einrichtung unter <http://192.168.4.1>.
 3. Klick neben „WLAN“ auf „Suchen“, wähl dein WLAN, trag das Kennwort ein und klick auf „Speichern und neu starten“.
 
-WLAN und SmartRace-WebSocket lassen sich auch in der App unter Einstellungen → Geräte & Verbindungen per Bluetooth eintragen.
+WLAN und SmartRace-WebSocket lassen sich auch im Racing Club unter Einstellungen → Geräte & Verbindungen per Bluetooth eintragen.
 
 ### 3. SD-Karte
 
@@ -42,7 +42,7 @@ Im Ordner `sponsor/` liegen Werbebanner, die sich nach 30 Sekunden ohne Rennen a
 
 Steckt die Startampel noch am Computer, zeigt dir die Seite zum Aufspielen einen Knopf dafür. Sonst steht ihre Adresse in deinem Router unter `Starting-Light`.
 
-Dort siehst du, ob SD-Karte, WLAN, SmartRace und App verbunden sind. Unter „Anzeige“ stellst du ein, auf welcher Seite der USB-Anschluss ist, und die Helligkeit; „Ampel testen“ spielt einmal den Start ab. Unter „Einstellungen“ trägst du WLAN und den SmartRace-WebSocket ein.
+Dort siehst du, ob SD-Karte, WLAN, SmartRace und Racing Club verbunden sind. Unter „Anzeige“ stellst du ein, auf welcher Seite der USB-Anschluss ist, und die Helligkeit; „Ampel testen“ spielt einmal den Start ab. Unter „Einstellungen“ trägst du WLAN und den SmartRace-WebSocket ein.
 
 Die BOOT-Taste schaltet die Helligkeit in 10-%-Schritten weiter.
 
