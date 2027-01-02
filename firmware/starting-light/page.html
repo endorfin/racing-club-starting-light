@@ -419,6 +419,14 @@
           border-left-color: var(--green);
         }
       }
+      .amount {
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+      }
+      .amount input {
+        width: 6rem;
+      }
     </style>
   </head>
   <body>
@@ -491,6 +499,13 @@
             <div class="level">
               <input id="brightness" type="range" min="10" max="100" step="10" />
               <output id="brightness-value" for="brightness"></output>
+            </div>
+          </div>
+          <div>
+            <label for="interval">Bildwechsel im Leerlauf</label>
+            <div class="amount">
+              <input id="interval" type="number" min="3" max="300" inputmode="numeric" />
+              <span class="mute">Sek.</span>
             </div>
           </div>
           <button id="test" type="button" class="quiet">Ampel testen</button>
@@ -607,8 +622,6 @@
         if (restarting || (!status && updating)) return ['Startet neu', 'Das dauert einen Moment.']
         if (!status)
           return ['Keine Antwort', 'Prüf, ob die Startampel Strom hat und im WLAN ist.']
-        if (!status.sdCard)
-          return ['Keine SD-Karte', 'Steck die Karte mit den Bildern ein und starte neu.']
         if (!status.wifi) return ['Noch nicht im WLAN', 'Trag dein WLAN ein.']
         if (status.websocket && !status.race)
           return [
@@ -637,12 +650,11 @@
         write('title', title)
         write('advice', advice)
         const up = !restarting && Boolean(status)
-        const card = up && status.sdCard
         const wifi = up && status.wifi
         const wanted = up && Boolean(status.websocket)
         const race = wifi && status.race
         const app = up && status.bluetooth
-        mark('stop-light', up, card, false, card ? 'bereit' : up ? 'keine SD-Karte' : 'nicht verbunden')
+        mark('stop-light', up, up, false, !up ? 'nicht verbunden' : status.sdCard ? 'bereit' : 'ohne SD-Karte')
         mark('stop-wifi', up, wifi, wifi, wifi ? status.ssid : up ? 'ohne WLAN' : 'nicht verbunden')
         mark(
           'stop-race',
@@ -680,6 +692,7 @@
           side.setAttribute('aria-pressed', String(side.dataset.rotated === String(status.rotated)))
         }
         if (!sliding) at('brightness').value = status.brightness
+        if (document.activeElement !== at('interval')) at('interval').value = status.interval
         write('brightness-value', at('brightness').value + ' %')
       }
 
@@ -791,6 +804,14 @@
           .then(refresh)
           .catch(() => {})
           .finally(() => (sliding = false))
+      }
+      at('interval').onchange = () => {
+        const field = at('interval')
+        const seconds = Math.min(300, Math.max(3, Math.round(Number(field.value)) || 10))
+        field.value = seconds
+        post('/display', { interval: seconds })
+          .then(refresh)
+          .catch(() => {})
       }
       at('test').onclick = (event) => act(event.target, '/test', {})
       at('install').onclick = (event) => act(event.target, '/update', {})

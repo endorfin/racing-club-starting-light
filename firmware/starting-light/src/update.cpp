@@ -21,6 +21,8 @@
 #define FIRST_LOOK_MS (30 * 1000)
 #define LOOK_MS (24 * 60 * 60 * 1000)
 #define RETRY_MS (60 * 60 * 1000)
+#define BUSY_MS (60 * 1000)
+#define NETWORK_MS (5 * 1000)
 #define TRIES 3
 
 enum State { IDLE, LOADING, RESTARTING, FAILED };
@@ -32,6 +34,8 @@ static char abandoned[16];
 static volatile int progress;
 static volatile State state;
 static bool trial;
+static volatile bool quiet = true;
+static volatile bool cancelled;
 
 // The bootloader keeps a new version on probation until updateLoop() accepts it.
 extern "C" bool verifyRollbackLater() { return true; }
@@ -109,6 +113,10 @@ struct Download {
 static esp_err_t keep(esp_http_client_event_t *event) {
   Download *download = (Download *)event->user_data;
   if (event->event_id != HTTP_EVENT_ON_DATA || download->broken) return ESP_OK;
+  if (cancelled) {
+    esp_http_client_cancel_request(event->client);
+    return ESP_FAIL;
+  }
   if (esp_http_client_get_status_code(event->client) != 200) return ESP_OK;
   const uint8_t *data = (const uint8_t *)event->data;
   if (esp_ota_write(download->ota, data, event->data_len) != ESP_OK) {
@@ -138,13 +146,13 @@ static bool signedByUs(const char *version, const uint8_t checksum[32], const Sm
   return valid;
 }
 
-enum Outcome { DONE, LOST, REFUSED };
+enum Outcome { DONE, LOST, REFUSED, CANCELLED };
 
 static Outcome load(const char *version) {
   char url[160];
   Small signature;
   snprintf(url, sizeof url, RELEASES "/download/v%s/" SIGNATURE_FILE, version);
-  if (!fetch(url, signature) || signature.length == 0) return LOST;
+  if (!fetch(url, signature) || signature.length == 0) return cancelled ? CANCELLED : LOST;
 
   const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
   Download download = {};
@@ -165,11 +173,13 @@ static Outcome load(const char *version) {
   uint8_t checksum[32];
   mbedtls_sha256_finish(&download.hash, checksum);
   mbedtls_sha256_free(&download.hash);
-  if (result != ESP_OK || answer != 200 || !whole || download.broken) {
+  if (cancelled || result != ESP_OK || answer != 200 || !whole || download.broken) {
     esp_ota_abort(download.ota);
+    if (cancelled) return CANCELLED;
     return download.broken ? REFUSED : LOST;
   }
   if (esp_ota_end(download.ota) != ESP_OK || !signedByUs(version, checksum, signature)) return REFUSED;
+  if (cancelled) return CANCELLED;
   return esp_ota_set_boot_partition(target) == ESP_OK ? DONE : REFUSED;
 }
 
@@ -198,14 +208,18 @@ static void install() {
     vTaskDelay(pdMS_TO_TICKS(2000));
     outcome = load(version);
   }
-  printf("update to %s: %s\r\n", version, outcome == DONE ? "installed" : outcome == LOST ? "lost" : "refused");
+  printf("update to %s: %s\r\n", version, outcome == DONE ? "installed" : outcome == LOST ? "lost" : outcome == CANCELLED ? "cancelled" : "refused");
   if (outcome != DONE) {
-    state = FAILED;
+    state = outcome == CANCELLED ? IDLE : FAILED;
     return;
   }
   remember(version);
-  state = RESTARTING;
-  vTaskDelay(pdMS_TO_TICKS(1000));
+  do {
+    state = LOADING;
+    while (!quiet) vTaskDelay(pdMS_TO_TICKS(500));
+    state = RESTARTING;
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  } while (!quiet);
   esp_restart();
 }
 
@@ -214,8 +228,12 @@ static void work(void *unused) {
   for (;;) {
     if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait))) {
       install();
+    } else if (!networkConnected()) {
+      wait = NETWORK_MS;
+    } else if (!quiet) {
+      wait = BUSY_MS;
     } else {
-      wait = networkConnected() && look() ? LOOK_MS : RETRY_MS;
+      wait = look() ? LOOK_MS : RETRY_MS;
     }
   }
 }
@@ -235,7 +253,8 @@ static void readAbandoned() {
   Preferences store;
   store.begin("update", false);
   String tried = store.getString("tried", "");
-  if (tried == running) {
+  // On trial it has to stay: after going back, the old version would install this one again and again.
+  if (tried == running && !trial) {
     store.remove("tried");
     tried = "";
   }
@@ -247,17 +266,20 @@ void updateBegin(const char *version) {
   running = version;
   startTrial();
   readAbandoned();
-  xTaskCreate(work, "update", 8192, NULL, 4, &worker);
+  // Above the priority of the loop, a secure connection would stall the lights for seconds.
+  xTaskCreate(work, "update", 8192, NULL, 1, &worker);
 }
 
 // A new version that reaches the WLAN can be updated again, so it may stay.
-void updateLoop() {
+void updateLoop(bool idle) {
+  quiet = idle;
   if (!trial) return;
   uint32_t up = millis();
   if (networkConnected() && up > TRIAL_KEEP_MS) {
     printf("update: keeping %s\r\n", running);
     esp_ota_mark_app_valid_cancel_rollback();
     trial = false;
+    readAbandoned();
   } else if (up > TRIAL_END_MS) {
     printf("update: %s does not reach the WLAN, going back\r\n", running);
     esp_ota_mark_app_invalid_rollback_and_reboot();
@@ -265,13 +287,22 @@ void updateLoop() {
 }
 
 bool updateInstall() {
-  if (!available[0] || state == LOADING || state == RESTARTING) return false;
+  if (!quiet || !available[0] || state == LOADING || state == RESTARTING) return false;
   progress = 0;
+  cancelled = false;
   state = LOADING;
   xTaskNotifyGive(worker);
   return true;
 }
 
+void updateCancel() {
+  cancelled = true;
+  quiet = false;
+}
+const char *updateOffer() { return state == IDLE && !trial && networkConnected() ? available : ""; }
+bool updateFailed() { return state == FAILED; }
+bool updateRestarting() { return state == RESTARTING; }
+int updateProgress() { return progress; }
 bool updateBusy() { return state == LOADING || state == RESTARTING; }
 
 void updateDescribe(JsonObject status) {

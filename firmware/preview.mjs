@@ -14,7 +14,8 @@ const base = {
   bluetooth: true,
   sdCard: true,
   rotated: false,
-  brightness: 80
+  brightness: 80,
+  interval: 10
 }
 const states = {
   ok: {},

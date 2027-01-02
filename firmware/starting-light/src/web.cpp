@@ -48,6 +48,7 @@ static esp_err_t getStatus(httpd_req_t *request) {
   message["sdCard"] = snapshot.sdCard;
   message["rotated"] = snapshot.rotated;
   message["brightness"] = snapshot.brightness;
+  message["interval"] = snapshot.interval;
   updateDescribe(message.as<JsonObject>());
   return sendJson(request, message);
 }
@@ -95,6 +96,8 @@ static esp_err_t postDisplay(httpd_req_t *request) {
   action.rotated = message["rotated"].is<bool>() ? message["rotated"].as<bool>() : -1;
   int brightness = message["brightness"] | -1;
   action.brightness = brightness >= 10 && brightness <= 100 ? brightness : -1;
+  int interval = message["interval"] | -1;
+  action.interval = interval >= INTERVAL_MIN && interval <= INTERVAL_MAX ? interval : -1;
   if (!devicePost(action)) return refuse(request);
   return httpd_resp_sendstr(request, "ok");
 }

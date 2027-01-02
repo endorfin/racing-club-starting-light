@@ -13,7 +13,11 @@ struct DeviceSnapshot {
   bool sdCard;
   bool rotated;
   uint8_t brightness;
+  uint16_t interval;
 };
+
+#define INTERVAL_MIN 3
+#define INTERVAL_MAX 300
 
 enum class ActionKind : uint8_t { Config, Display, Test, Scan };
 
@@ -25,6 +29,7 @@ struct DeviceAction {
   char websocket[128];
   int8_t rotated;
   int8_t brightness;
+  int16_t interval;
 };
 
 void deviceBegin();

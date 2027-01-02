@@ -39,7 +39,7 @@ const TEXTS = {
   setup: ['Mit diesem WLAN verbinden', 'Die Startampel hat dafür ein eigenes WLAN geöffnet.'],
   online: [
     'Die Startampel läuft',
-    'Kopier die Bilder auf eine SD-Karte (FAT32) und steck sie ein. Das Kabel brauchst du nur noch für Strom.'
+    'Das Kabel brauchst du nur noch für Strom. Für Werbebilder im Leerlauf kopier sie auf eine SD-Karte (FAT32).'
   ],
   failed: ['Das hat nicht geklappt', '']
 }

@@ -6,6 +6,7 @@
 #include "FS.h"
 
 // Digital I/O used
+#define NAME_MAX_LENGTH 64
 #define SD_CS     4        //                SD_D3:
 
 extern uint16_t SDCard_Size;
@@ -15,5 +16,4 @@ void SD_Init();
 void Flash_test();
 
 bool File_Search(const char* directory, const char* fileName);
-uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][100],uint16_t maxFiles);
-void remove_file_extension(char *file_name);
+uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][NAME_MAX_LENGTH],uint16_t maxFiles);

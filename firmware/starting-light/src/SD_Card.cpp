@@ -60,7 +60,7 @@ bool File_Search(const char* directory, const char* fileName)
   Path.close();                                                         
   return false;                                                         
 }
-uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][100],uint16_t maxFiles)    
+uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][NAME_MAX_LENGTH],uint16_t maxFiles)    
 {
   File Path = SD.open(directory);
   if (!Path) {
@@ -72,7 +72,7 @@ uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char
   char filePath[100];
   File file = Path.openNextFile();
   while (file && fileCount < maxFiles) {
-    if (!file.isDirectory() && strstr(file.name(), fileExtension)) {
+    if (!file.isDirectory() && file.name()[0] != '.' && strlen(file.name()) < NAME_MAX_LENGTH && strstr(file.name(), fileExtension)) {
       strncpy(File_Name[fileCount], file.name(), sizeof(File_Name[fileCount])); 
       if (strcmp(directory, "/") == 0) {                                      
         snprintf(filePath, 100, "%s%s", directory, file.name());   
@@ -91,13 +91,6 @@ uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char
   } else {
     printf("No files with extension '%s' found in directory: %s\r\n", fileExtension, directory);
     return 0;                                                         
-  }
-}
-
-void remove_file_extension(char *file_name) {
-  char *last_dot = strrchr(file_name, '.');
-  if (last_dot != NULL) {
-    *last_dot = '\0'; 
   }
 }
 

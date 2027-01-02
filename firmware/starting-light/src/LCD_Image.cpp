@@ -4,8 +4,7 @@ PNG png;
 File Image_file;
 
 uint16_t Image_CNT;
-char SD_Image_Name[100][100] ;
-char File_Image_Name[100][100] ;
+char SD_Image_Name[100][NAME_MAX_LENGTH];
 
 int16_t xpos = 0;
 int16_t ypos = 0;
@@ -54,12 +53,6 @@ void pngDraw(PNGDRAW *pDraw) {
 
 void Search_Image(const char* directory, const char* fileExtension) {
   Image_CNT = Folder_retrieval(directory,fileExtension,SD_Image_Name,100);
-  if(Image_CNT) {
-    for (int i = 0; i < Image_CNT; i++) {
-      strcpy(File_Image_Name[i], SD_Image_Name[i]);
-      remove_file_extension(File_Image_Name[i]);
-    }
-  }
 }
 void Show_Image(const char * filePath)
 {
@@ -80,51 +73,19 @@ void Show_Image(const char * filePath)
   }
 }
 
-void Display_Image(const char* directory, const char* fileExtension, uint16_t ID)
+void Display_Image(const char* directory, uint16_t ID)
 {
-  Search_Image(directory,fileExtension);
-  if(Image_CNT) {
-    String FilePath;
-    if (String(directory) == "/") {                               // Handle the case when the directory is the root
-      FilePath = String(directory) + SD_Image_Name[ID];
-    } else {
-      FilePath = String(directory) + "/" + SD_Image_Name[ID];
-    }
-    const char* filePathCStr = FilePath.c_str();          // Convert String to c_str() for Show_Image function
-    printf("Show  : %s \r\n", filePathCStr);              // Print file path for debugging
-    Show_Image(filePathCStr);                             // Show the image using the file path
-  }
-  else
-    printf("No files with extension '%s' found in directory: %s\r\n", fileExtension, directory);
-
+  String FilePath = String(directory) + "/" + SD_Image_Name[ID];
+  printf("Show  : %s \r\n", FilePath.c_str());
+  Show_Image(FilePath.c_str());
 }
-uint16_t Now_Image = 0;
-void Image_Next(const char* directory, const char* fileExtension)
+bool Image_Next(const char* directory, const char* fileExtension)
 {
-  if(!digitalRead(BOOT_KEY_PIN)){
-    while(!digitalRead(BOOT_KEY_PIN));
-    Now_Image ++;
-    if(Now_Image == Image_CNT)
-      Now_Image = 0;
-    Display_Image(directory,fileExtension,Now_Image);
-  }
-}
+  static uint16_t Now_Image = 0;
+  if (!Image_CNT) Search_Image(directory, fileExtension);
+  if (!Image_CNT) return false;
 
-void Image_Next_Loop(const char* directory, const char* fileExtension, uint32_t NextTime, uint8_t ledPin)
-{
-  static uint32_t NextTime_Now = 0;
-
-  NextTime_Now++;
-
-  if (NextTime_Now >= NextTime) {
-    NextTime_Now = 0;
-
-    randomSeed(millis()); // oder ein anderer Seed
-    Now_Image = random(0, Image_CNT);
-
-    printf("Now Image: %d\r\n", Now_Image);
-
-    rgbLedWrite(ledPin, 255, 255, 255);
-    Display_Image(directory, fileExtension, Now_Image);
-  }
+  Now_Image = Image_CNT > 1 ? (Now_Image + random(1, Image_CNT)) % Image_CNT : 0;
+  Display_Image(directory, Now_Image);
+  return true;
 }

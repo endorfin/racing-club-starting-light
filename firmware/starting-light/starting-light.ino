@@ -9,6 +9,7 @@
 #include "src/LCD_Image.h"
 #include "src/device.h"
 #include "src/network.h"
+#include "src/screens.h"
 #include "src/update.h"
 #include "src/web.h"
 
@@ -37,10 +38,11 @@ using namespace websockets;
 #define CHARACTERISTIC_RX_UUID "6E400002-B5A3-F393-E0A9-E50E24DCCA9F"
 #define CHARACTERISTIC_TX_UUID "6E400003-B5A3-F393-E0A9-E50E24DCCA9F"
 
+#define IDLE_MS 30000
+#define UPDATE_NOTICE_MS 10000
+
 #define WEBSOCKET_PING_INTERVAL 5000
 #define WEBSOCKET_RECONNECT_INTERVAL 10000
-
-#define RGB_LED_PIN 8 // Pin für RGB-LED
 
 // build.sh sets the version from version.txt.
 #ifndef VERSION
@@ -50,12 +52,15 @@ using namespace websockets;
 
 Preferences preferences;
 
-String currentImage = "";
-String requestedImage = "/system_racingclub.png";  // soll angezeigt werden
-void displayImage(const char* imagePath, bool forceUpdate = false);
+int lampCount = LAMPS_MAX;
 
 String currentStatus = "idle";
 unsigned long idleStartTime = 0;
+bool sponsorShown = false;
+bool updateNotice = false;
+bool updatePostponed = false;
+unsigned long sponsorAt = 0;
+uint16_t sponsorInterval = 10;
 
 // display orientation: true = 180° gedreht (USB-Anschluss rechts)
 bool displayRotated = false;
@@ -116,48 +121,8 @@ String commandPayload(const String &command) {
   return payload;
 }
 
-void displayImage(const char* imagePath, bool forceUpdate) {
-  if (imagePath != nullptr && imagePath[0] != '\0') {
-    if (forceUpdate || requestedImage != imagePath) {
-      Show_Image(imagePath);
-    }
-
-    requestedImage = imagePath;
-
-    if (strcmp(imagePath, "/carrera_hybrid.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 0, 0, 255); // blue LED for Carrera Hybrid
-    } else if (strcmp(imagePath, "/off.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 0, 0, 0); // off
-    } else if (
-      strcmp(imagePath, "/red_1.png") == 0 ||
-      strcmp(imagePath, "/red_2.png") == 0 ||
-      strcmp(imagePath, "/red_3.png") == 0 ||
-      strcmp(imagePath, "/red_4.png") == 0 ||
-      strcmp(imagePath, "/red_5.png") == 0
-    ) {
-      rgbLedWrite(RGB_LED_PIN, 0, 255, 0); // red LED for red lights
-    } else if (strcmp(imagePath, "/green_5.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 255, 0, 0); // green LED for green lights
-    } else if (strcmp(imagePath, "/yellow_5.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 207, 255, 0); // yellow LED for yellow lights
-    } else if (
-      strcmp(imagePath, "/finish_flag.png") == 0 ||
-      strcmp(imagePath, "/finish.png") == 0
-    ) {
-      rgbLedWrite(RGB_LED_PIN, 255, 255, 255); // white LED for finish
-    } else if (strcmp(imagePath, "/connect_wifi.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 255, 0, 0); // green LED for WiFi connection
-    } else if (strcmp(imagePath, "/connect_websocket.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 0, 0, 255); // blue LED for websocket connection
-    } else if (strcmp(imagePath, "/ap_mode.png") == 0) {
-      rgbLedWrite(RGB_LED_PIN, 0, 255, 0); // red LED for AP mode
-    } else {
-      rgbLedWrite(RGB_LED_PIN, 0, 0, 0); // off for unknown images
-    }
-
-  } else {
-    logMsg("Error: Invalid image path provided.");
-  }
+void showLamps(Lamp color, int lit) {
+  screenLights(lightsOf(color, lit));
 }
 
 void printCmdList() {
@@ -173,11 +138,14 @@ void printCmdList() {
   logMsg(" CMD_GET_VERSION - Get firmware version");
   logMsg(" CMD_STATUS_SET:<idle|prepare_for_start|starting|running|suspended|ended> - Set current status");
   logMsg(" CMD_COUNTDOWN_SET:<pattern> - Set countdown lights, 7-digit pattern (e.g. 1111100)");
+  logMsg(" CMD_SET_LAMPS:<4|5> - Lights of a CHOST (red, red, yellow, green) or five in one color");
   logMsg(" CMD_SET_ROTATION:<0|1> - Rotate display by 180 degrees (1 = USB on the right)");
+  logMsg(" CMD_SET_INTERVAL:<3-300> - Seconds until the next sponsor image");
   logMsg(" CMD_SET_IDLE - Set status to idle and show idle image");
   logMsg(" CMD_YELLOW_FLAG - Show yellow flag image");
   logMsg(" CMD_RED_FLAG - Show red flag image");
   logMsg(" CMD_FINISH_RACE - Show finish race image");
+  logMsg(" CMD_FALSE_START - Show false start image");
   logMsg("############################");
 }
 
@@ -213,6 +181,7 @@ void commandGetConfig(bool fromBle = false) {
   sendVersionResponse(fromBle);
   sendMacResponse(fromBle);
   respond("MSG_GET_ROTATION:" + String(displayRotated ? "1" : "0"), fromBle);
+  respond("MSG_GET_INTERVAL:" + String(sponsorInterval), fromBle);
   respond("MSG_GET_CONFIG:OK", fromBle);
 }
 
@@ -252,29 +221,23 @@ void commandSetRotation(String value, bool fromBle = false) {
   if (value == "0" || value == "1") {
     displayRotated = (value == "1");
     LCD_SetRotation(displayRotated);
-    currentImage = ""; // loop() zeichnet das aktuelle Bild in neuer Ausrichtung neu
+    sponsorShown = false;
+    screenForget(); // loop() zeichnet das aktuelle Bild in neuer Ausrichtung neu
     respond("MSG_SET_ROTATION:OK", fromBle);
   } else {
     respond("MSG_SET_ROTATION:INVALID", fromBle);
   }
 }
 
-struct CountdownPatternMap {
-  const char* cmd;
-  const char* image;
-};
-
-const CountdownPatternMap patternMap[] = {
-  {"0000000", "/off.png"},
-  {"1000000", "/red_1.png"},
-  {"1100000", "/red_2.png"},
-  {"1110000", "/red_3.png"},
-  {"1111000", "/red_4.png"},
-  {"1111100", "/red_5.png"},
-  {"0000010", "/green_5.png"},
-  {"1111110", "/yellow_5.png"},
-  {"0000001", "/blue_5.png"},
-};
+void commandSetInterval(String value, bool fromBle = false) {
+  int seconds = value.toInt();
+  if (seconds < INTERVAL_MIN || seconds > INTERVAL_MAX) {
+    respond("MSG_SET_INTERVAL:INVALID", fromBle);
+    return;
+  }
+  sponsorInterval = seconds;
+  respond("MSG_SET_INTERVAL:OK", fromBle);
+}
 
 bool isValidStatus(const String& s) {
   return s == "idle" ||
@@ -295,7 +258,10 @@ void commandSetStatus(String status, bool fromBle = false) {
     currentStatus = status;
 
     if (status == "idle") {
-      displayImage("/carrera_hybrid.png");
+      lampCount = LAMPS_MAX;
+      screenShow(Screen::Idle);
+    } else {
+      updateCancel();
     }
 
     response = "MSG_STATUS_SET:OK";
@@ -309,13 +275,10 @@ void commandSetIdle(bool fromBle = false) {
 }
 
 void commandSetCountdown(String pattern, bool fromBle = false) {
-  const char* filename = "/off.png"; // default
-
-  for (const auto& entry : patternMap) {
-    if (pattern.equals(entry.cmd)) {
-      filename = entry.image;
-      break;
-    }
+  Lights lights;
+  if (!lightsRead(pattern.c_str(), lampCount, lights)) {
+    respond("MSG_COUNTDOWN_SET:INVALID", fromBle);
+    return;
   }
 
   if (pattern.equals("0000000")) {
@@ -324,8 +287,23 @@ void commandSetCountdown(String pattern, bool fromBle = false) {
     commandSetStatus("running", fromBle);
   }
 
-  displayImage(filename, true);
+  screenLights(lights);
   respond("MSG_COUNTDOWN_SET:OK", fromBle);
+}
+
+void commandSetLamps(String count, bool fromBle = false) {
+  if (count != "4" && count != "5") {
+    respond("MSG_SET_LAMPS:INVALID", fromBle);
+    return;
+  }
+  lampCount = count.toInt();
+  respond("MSG_SET_LAMPS:OK", fromBle);
+}
+
+void commandFalseStart(bool fromBle = false) {
+  commandSetStatus("prepare_for_start", fromBle);
+  screenShow(Screen::FalseStart);
+  respond("MSG_FALSE_START:OK", fromBle);
 }
 
 void yellowFlag(bool fromBle = false);
@@ -351,7 +329,8 @@ static const CmdEntry CMD_TABLE[] = {
   {"CMD_SET_IDLE",      commandSetIdle},
   {"CMD_YELLOW_FLAG",   yellowFlag},
   {"CMD_RED_FLAG",      redFlag},
-  {"CMD_FINISH_RACE",   finishRace}
+  {"CMD_FINISH_RACE",   finishRace},
+  {"CMD_FALSE_START",   commandFalseStart}
 };
 
 void processCommands(String command, bool fromBle = false) {
@@ -367,6 +346,16 @@ void processCommands(String command, bool fromBle = false) {
 
   if (command.startsWith("CMD_COUNTDOWN_SET:")) {
     commandSetCountdown(commandPayload(command), fromBle);
+    return;
+  }
+
+  if (command.startsWith("CMD_SET_INTERVAL:")) {
+    commandSetInterval(commandPayload(command), fromBle);
+    return;
+  }
+
+  if (command.startsWith("CMD_SET_LAMPS:")) {
+    commandSetLamps(commandPayload(command), fromBle);
     return;
   }
 
@@ -433,6 +422,7 @@ void configurationSave() {
   preferences.putString("websocket", websocketServer);
   preferences.putBool("rotated", displayRotated);
   preferences.putUChar("brightness", backlightLevel);
+  preferences.putUShort("interval", sponsorInterval);
   logMsg("Konfiguration gespeichert.");
 }
 
@@ -443,6 +433,7 @@ void configurationLoad() {
   websocketServer = preferences.getString("websocket", "");
   displayRotated = preferences.getBool("rotated", false);
   backlightLevel = preferences.getUChar("brightness", 80);
+  sponsorInterval = constrain(preferences.getUShort("interval", 10), INTERVAL_MIN, INTERVAL_MAX);
   LCD_SetRotation(displayRotated);
   logMsg("WiFi SSID: %s", wifiSsid.c_str());
   logMsg("Websocket Server: %s", websocketServer.c_str());
@@ -505,16 +496,17 @@ void saveNetwork(const String &ssid, const String &password) {
 }
 
 void runTest() {
-  displayImage("/off.png", true);
+  updateCancel();
+  showLamps(Lamp::Off, 0);
   delay(1000);
   for (int i = 1; i < 6; i++) {
-    String imagePath = "/red_" + String(i) + ".png";
-    displayImage(imagePath.c_str());
+    showLamps(Lamp::Red, i);
     delay(900);
   }
-  displayImage("/green_5.png");
+  showLamps(Lamp::Green, 5);
   delay(2000);
   commandSetStatus("idle");
+  idleStartTime = millis();
 }
 
 void processActions() {
@@ -536,6 +528,7 @@ void processActions() {
           backlightLevel = action.brightness;
           Set_Backlight(backlightLevel);
         }
+        if (action.interval > 0) sponsorInterval = action.interval;
         configurationSave();
         break;
       case ActionKind::Test:
@@ -550,22 +543,22 @@ void processActions() {
 
 void followNetwork() {
   networkLoop();
-  updateLoop();
   bool idle = currentStatus == "idle";
+  updateLoop(idle);
   if (!networkConnected() && networkSetupOpen() && !setupShown) {
     setupShown = true;
-    if (idle) displayImage("/ap_mode.png");
+    if (idle) screenShow(Screen::Setup);
   }
   if (networkConnected() && (setupShown || !wifiEverConnected)) {
     bool first = !wifiEverConnected;
     wifiEverConnected = true;
     setupShown = false;
     if (first && websocketServer != "") {
-      if (idle) displayImage("/connect_websocket.png");
+      if (idle) screenShow(Screen::ConnectWebsocket);
       websocketLastReconnectAttempt = millis();
       connectWebsocket(false);
     }
-    if (currentStatus == "idle") displayImage("/carrera_hybrid.png");
+    if (currentStatus == "idle") screenShow(Screen::Idle);
   }
 }
 
@@ -581,6 +574,7 @@ void publishSnapshot() {
   snapshot.sdCard = sdCardPresent;
   snapshot.rotated = displayRotated;
   snapshot.brightness = backlightLevel;
+  snapshot.interval = sponsorInterval;
   deviceWrite(snapshot);
 }
 
@@ -608,7 +602,7 @@ void setup() {
   configurationLoad();
   Set_Backlight(backlightLevel);
   rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
-  displayImage(wifiSsid != "" ? "/connect_wifi.png" : "/carrera_hybrid.png");
+  screenShow(wifiSsid != "" ? Screen::ConnectWifi : Screen::Idle);
 
   // reserve buffer for serial commands to prevent fragmentation and ensure we can handle large commands
   serialCommandBuffer.reserve(512);
@@ -621,6 +615,64 @@ void setup() {
   publishSnapshot();
 }
 
+void showUpdate(UpdateStage stage, int percent) {
+  static UpdateView shownView;
+  UpdateView view = {};
+  view.stage = stage;
+  view.percent = percent;
+  strlcpy(view.version, updateOffer(), sizeof view.version);
+  if (!sponsorShown && screenIs(Screen::Update) && memcmp(&view, &shownView, sizeof view) == 0) return;
+  shownView = view;
+  sponsorShown = false;
+  screenUpdate(view);
+}
+
+void leaveUpdate() {
+  if (!screenIs(Screen::Update)) return;
+  if (currentStatus != "idle") showLamps(Lamp::Off, 0);
+  else screenShow(setupShown ? Screen::Setup : Screen::Idle);
+}
+
+// Liefert true, solange das Update die Anzeige braucht
+bool followUpdate(bool resting) {
+  static unsigned long noticeAt = 0;
+  static unsigned long failedAt = 0;
+  static bool loading = false;
+  bool idle = currentStatus == "idle";
+
+  if (updateBusy()) {
+    noticeAt = 0;
+    updateNotice = false;
+    loading = true;
+    if (!idle) leaveUpdate();
+    else if (updateRestarting()) showUpdate(UpdateStage::Restarting, 100);
+    else showUpdate(UpdateStage::Loading, updateProgress() / 2 * 2); // Zeichnen bremst den Download
+    return true;
+  }
+  if (loading) {
+    loading = false;
+    if (updateFailed()) failedAt = millis();
+  }
+  if (idle && failedAt && millis() - failedAt < UPDATE_NOTICE_MS) {
+    showUpdate(UpdateStage::Failed, 0);
+    return true;
+  }
+  failedAt = 0;
+
+  if (resting && !updatePostponed && updateOffer()[0]) {
+    if (!noticeAt) noticeAt = millis();
+    unsigned long passed = millis() - noticeAt;
+    updateNotice = true;
+    if (passed < UPDATE_NOTICE_MS) showUpdate(UpdateStage::Offer, passed * 100 / UPDATE_NOTICE_MS);
+    else updateInstall();
+    return true;
+  }
+  noticeAt = 0;
+  updateNotice = false;
+  leaveUpdate();
+  return false;
+}
+
 void loop() {
   processSerialCommands();
   processBleCommands();
@@ -628,15 +680,7 @@ void loop() {
   followNetwork();
   unsigned long now = millis();
 
-  if (updateBusy()) {
-    // Das Update braucht den Speicher und die Verbindung für sich
-    if (websocketClient != nullptr) {
-      websocketClient->close();
-      delete websocketClient;
-      websocketClient = nullptr;
-    }
-  }
-  else if (websocketClient != nullptr && websocketClient->available()) {
+  if (websocketClient != nullptr && websocketClient->available()) {
     websocketClient->poll();
     if(now > (websocketLastPing + WEBSOCKET_PING_INTERVAL)) {
       websocketLastPing = now;
@@ -656,22 +700,30 @@ void loop() {
     websocketClient = nullptr;
   }
 
-  // show sponsor images in idle mode
-  if (bleConnected && currentStatus == "idle") {
-    if (idleStartTime == 0) {
-      idleStartTime = millis();
-    }
+  static bool wasConnected = false;
+  if (currentStatus != "idle" || bleConnected != wasConnected) idleStartTime = now;
+  wasConnected = bleConnected;
+  bool resting = now - idleStartTime >= IDLE_MS;
 
-    if (millis() - idleStartTime >= 30000) {
-      Image_Next_Loop("/sponsor", ".png", 3000, RGB_LED_PIN);
+  if (!followUpdate(resting)) {
+    if (!resting || !bleConnected) {
+      sponsorShown = false;
+    } else if (now - sponsorAt >= sponsorInterval * 1000UL) {
+      sponsorAt = now;
+      if (Image_Next("/sponsor", ".png")) {
+        rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
+        sponsorShown = true;
+        screenForget();
+      }
     }
-  } else {
-    idleStartTime = 0;
   }
 
   // --- Helligkeit regeln bei Tastendruck ---
   int reading = digitalRead(BOOT_KEY_PIN);
-  if (reading == LOW && lastButtonState == HIGH && (millis() - lastDebounceTime) > debounceDelay) {
+  if (reading == LOW && lastButtonState == HIGH && (millis() - lastDebounceTime) > debounceDelay && updateNotice) {
+    updatePostponed = true;
+    lastDebounceTime = millis();
+  } else if (reading == LOW && lastButtonState == HIGH && (millis() - lastDebounceTime) > debounceDelay) {
     backlightLevel += 10;
     if (backlightLevel > 100) backlightLevel = 10; // Von 100 auf 10 zurückspringen
     Set_Backlight(backlightLevel);
@@ -680,11 +732,7 @@ void loop() {
     lastDebounceTime = millis();
   }
 
-  // Bild nur bei Änderung anzeigen
-  if (requestedImage != currentImage) {
-    Show_Image(requestedImage.c_str());
-    currentImage = requestedImage;
-  }
+  if (!sponsorShown) screenRestore();
 
   publishSnapshot();
 
@@ -737,7 +785,7 @@ void restartEsp32() {
 
 bool connectWebsocket(bool showConnectImage) {
   if (showConnectImage) {
-    displayImage("/connect_websocket.png");
+    screenShow(Screen::ConnectWebsocket);
   }
   logMsg("Websocket: connect ...");
 
@@ -774,33 +822,33 @@ bool connectWebsocket(bool showConnectImage) {
 void yellowFlag(bool fromBle) {
   for (int i = 0; i < 4; ++i) {
     if(currentStatus != "suspended") return;
-    displayImage("/yellow_5.png", true);
+    showLamps(Lamp::Yellow, 5);
     delay(300);
     if(currentStatus != "suspended") return;
-    displayImage("/off.png", true);
+    showLamps(Lamp::Off, 0);
     delay(300);
   }
   if(currentStatus != "suspended") return;
-  displayImage("/yellow_5.png");
+  showLamps(Lamp::Yellow, 5);
 }
 
 void redFlag(bool fromBle) {
   for (int i = 0; i < 4; ++i) {
     if(currentStatus != "suspended") return;
-    displayImage("/red_5.png", true);
+    showLamps(Lamp::Red, 5);
     delay(300);
     if(currentStatus != "suspended") return;
-    displayImage("/off.png", true);
+    showLamps(Lamp::Off, 0);
     delay(300);
   }
   if(currentStatus != "suspended") return;
-  displayImage("/red_5.png");
+  showLamps(Lamp::Red, 5);
 }
 
 void finishRace(bool fromBle) {
-  displayImage("/finish_flag.png", true);
+  screenShow(Screen::FinishFlag);
   delay(1000);
-  displayImage("/finish.png");
+  screenShow(Screen::Finish);
 }
 
 void handleWebsocketEvent(String type, JsonDocument doc) {
@@ -809,22 +857,21 @@ void handleWebsocketEvent(String type, JsonDocument doc) {
     commandSetStatus(data); // nutzt die bestehende Logik für Statusänderungen und Bildsteuerung
 
     if (data == "prepare_for_start") {
-      displayImage("/off.png");
+      showLamps(Lamp::Off, 0);
     } else if (data == "starting") {
       delay(1000);
       for(int i=1; i < 6; i++) {
-        String imagePath = "/red_" + String(i) + ".png";
-        displayImage(imagePath.c_str());
+        showLamps(Lamp::Red, i);
         delay(900);
       }
     } else if (data == "running") {
-      displayImage("/green_5.png");
+      showLamps(Lamp::Green, 5);
     } else if (data == "suspended") {
       redFlag();
     } else if (data == "ended") {
       finishRace();
     } else {
-      displayImage("/off.png");
+      showLamps(Lamp::Off, 0);
     }
   } else if(type == "update_vsc_status") {
     String data = doc["data"].as<String>();
@@ -833,10 +880,10 @@ void handleWebsocketEvent(String type, JsonDocument doc) {
       yellowFlag();
     } else if (data == "off") {
       commandSetStatus("running");
-      displayImage("/green_5.png");
+      showLamps(Lamp::Green, 5);
     }
   } else if (type == "reset") {
-    displayImage("/carrera_hybrid.png");
+    screenShow(Screen::Idle);
     commandSetStatus("idle");
   } else {
     #ifdef DEBUG
