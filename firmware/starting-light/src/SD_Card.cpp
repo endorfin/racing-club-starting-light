@@ -60,39 +60,6 @@ bool File_Search(const char* directory, const char* fileName)
   Path.close();                                                         
   return false;                                                         
 }
-uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][NAME_MAX_LENGTH],uint16_t maxFiles)    
-{
-  File Path = SD.open(directory);
-  if (!Path) {
-    printf("Path: <%s> does not exist\r\n",directory);
-    return false;
-  }
-  
-  uint16_t fileCount = 0;
-  char filePath[100];
-  File file = Path.openNextFile();
-  while (file && fileCount < maxFiles) {
-    if (!file.isDirectory() && file.name()[0] != '.' && strlen(file.name()) < NAME_MAX_LENGTH && strstr(file.name(), fileExtension)) {
-      strncpy(File_Name[fileCount], file.name(), sizeof(File_Name[fileCount])); 
-      if (strcmp(directory, "/") == 0) {                                      
-        snprintf(filePath, 100, "%s%s", directory, file.name());   
-      } else {                                                            
-        snprintf(filePath, 100, "%s/%s", directory, file.name());
-      }
-      printf("File found: %s\r\n", filePath);
-      fileCount++;
-    }
-    file = Path.openNextFile();                                      
-  }
-  Path.close();                                                         
-  if (fileCount > 0) {
-    printf(" %d <%s> files were retrieved\r\n",fileCount,fileExtension);
-    return fileCount;                                                 
-  } else {
-    printf("No files with extension '%s' found in directory: %s\r\n", fileExtension, directory);
-    return 0;                                                         
-  }
-}
 
 void Flash_test()
 {

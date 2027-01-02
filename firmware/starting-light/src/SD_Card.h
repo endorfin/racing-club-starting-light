@@ -16,4 +16,3 @@ void SD_Init();
 void Flash_test();
 
 bool File_Search(const char* directory, const char* fileName);
-uint16_t Folder_retrieval(const char* directory, const char* fileExtension, char File_Name[][NAME_MAX_LENGTH],uint16_t maxFiles);

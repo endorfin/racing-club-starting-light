@@ -51,19 +51,24 @@ static void drawFlag() {
 static void drawPictureRow(PNGDRAW *line) {
   uint16_t row[PANEL_WIDTH];
   if (line->iWidth != PANEL_WIDTH) return;
-  png.getLineAsRGB565(line, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
+  png->getLineAsRGB565(line, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
   if (wanted == Screen::Idle) versionBadgeRow(firmware, line->y, row);
   drawRow(line->y, row);
 }
 
-static void drawPicture(const uint8_t *data, size_t size) {
-  if (png.openFLASH((uint8_t *)data, size, drawPictureRow) != PNG_SUCCESS) return;
-  png.decode(NULL, 0);
-  png.close();
+static bool drawPicture(const uint8_t *data, size_t size) {
+  if (!pngBegin()) return false;
+  if (png->openFLASH((uint8_t *)data, size, drawPictureRow) == PNG_SUCCESS) {
+    png->decode(NULL, 0);
+    png->close();
+  }
+  pngEnd();
+  return true;
 }
 
 #define PICTURE(name) drawPicture(name, sizeof name)
 
+// Without memory for a picture `shown` stays as it is, and screenRestore() tries again.
 static void draw() {
   switch (wanted) {
     case Screen::None: return;
@@ -76,23 +81,23 @@ static void draw() {
       rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
       break;
     case Screen::Finish:
-      PICTURE(PICTURE_finish);
+      if (!PICTURE(PICTURE_finish)) return;
       rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
       break;
     case Screen::FalseStart:
-      PICTURE(PICTURE_false_start);
+      if (!PICTURE(PICTURE_false_start)) return;
       setLed(Lamp::Red);
       break;
     case Screen::Idle:
-      PICTURE(PICTURE_carrera_hybrid);
+      if (!PICTURE(PICTURE_carrera_hybrid)) return;
       setLed(Lamp::Blue);
       break;
     case Screen::ConnectWifi:
-      PICTURE(PICTURE_connect_wifi);
+      if (!PICTURE(PICTURE_connect_wifi)) return;
       setLed(Lamp::Green);
       break;
     case Screen::ConnectWebsocket:
-      PICTURE(PICTURE_connect_websocket);
+      if (!PICTURE(PICTURE_connect_websocket)) return;
       setLed(Lamp::Blue);
       break;
     case Screen::Update:
@@ -107,7 +112,7 @@ static void draw() {
       else rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
       break;
     case Screen::Setup:
-      PICTURE(PICTURE_ap_mode);
+      if (!PICTURE(PICTURE_ap_mode)) return;
       setLed(Lamp::Red);
       break;
   }
