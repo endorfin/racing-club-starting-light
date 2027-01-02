@@ -138,7 +138,7 @@ Braucht `arduino-cli`. Core- und Bibliotheksversionen stehen fest in `build.sh`.
 ./release.sh 3.1.0 "Was ist neu, ein Satz"   # bauen, signieren, veröffentlichen
 ```
 
-Vorher muss die Firmware committet sein, danach `version.txt`. Das Skript bricht ab, wenn die Version nicht neuer ist als die letzte oder der Schlüssel nicht zu `firmware/signing-key.pub.pem` passt.
+Vorher müssen die Firmware und danach in einem eigenen Push `version.txt` auf `main` sein. Gehen beide in einem Push hoch, veröffentlicht GitHub Pages den Commit nur einmal und die Webseite behält die alte Firmware. Das Skript bricht ab, wenn die Version nicht neuer ist als die letzte oder der Schlüssel nicht zu `firmware/signing-key.pub.pem` passt.
 
 Je Release entstehen fünf Dateien. Die Namen der Updates stehen fest in jeder ausgelieferten Firmware und dürfen sich nicht ändern:
 
