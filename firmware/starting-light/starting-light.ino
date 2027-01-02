@@ -668,6 +668,7 @@ void setup() {
   configurationLoad();
   Set_Backlight(backlightLevel);
   rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
+  screensBegin(VERSION);
   screenShow(wifiSsid != "" ? Screen::ConnectWifi : Screen::Idle);
 
   // reserve buffer for serial commands to prevent fragmentation and ensure we can handle large commands

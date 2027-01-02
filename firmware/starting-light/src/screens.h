@@ -7,6 +7,7 @@
 
 enum class Screen : uint8_t { None, Lights, FinishFlag, Finish, FalseStart, Idle, ConnectWifi, ConnectWebsocket, Setup, Update, Lap };
 
+void screensBegin(const char *version);
 // These draw only what differs from the screen before and set the LED.
 void screenLights(const Lights &lights);
 void screenShow(Screen screen);

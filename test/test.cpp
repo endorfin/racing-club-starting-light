@@ -1,6 +1,7 @@
 #include "../firmware/starting-light/src/lap_screen.h"
 #include "../firmware/starting-light/src/lights.h"
 #include "../firmware/starting-light/src/update_screen.h"
+#include "../firmware/starting-light/src/version_badge.h"
 
 #include <stdio.h>
 #include <string>
@@ -95,6 +96,12 @@ int main(int count, char **arguments) {
       draw(into + "/lap_" + std::to_string(i) + (place ? "_place" : "_time") + ".ppm",
            [&](int y, uint16_t *row) { lapRow(lap, y, row); });
     }
+  }
+  for (const char *version : {"3.2.0", "3.12.10"}) {
+    draw(into + "/version_" + version + ".ppm", [&](int y, uint16_t *row) {
+      for (int x = 0; x < PANEL_WIDTH; x++) row[x] = 0xFFFF;
+      versionBadgeRow(version, y, row);
+    });
   }
   puts(failures ? "failed" : "ok");
   return failures > 0;

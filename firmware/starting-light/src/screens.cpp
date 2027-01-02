@@ -2,7 +2,9 @@
 
 #include "LCD_Image.h"
 #include "pictures.h"
+#include "version_badge.h"
 
+static const char *firmware = "";
 static Screen wanted = Screen::None;
 static Lights wantedLights;
 static Screen shown = Screen::None;
@@ -50,6 +52,7 @@ static void drawPictureRow(PNGDRAW *line) {
   uint16_t row[PANEL_WIDTH];
   if (line->iWidth != PANEL_WIDTH) return;
   png.getLineAsRGB565(line, row, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
+  if (wanted == Screen::Idle) versionBadgeRow(firmware, line->y, row);
   drawRow(line->y, row);
 }
 
@@ -113,6 +116,8 @@ static void draw() {
   shownUpdate = wantedUpdate;
   shownLap = wantedLap;
 }
+
+void screensBegin(const char *version) { firmware = version; }
 
 void screenLights(const Lights &lights) {
   wanted = Screen::Lights;
