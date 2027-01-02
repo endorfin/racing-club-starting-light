@@ -1,8 +1,8 @@
 # Startampel
 
-Eine Startampel für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de): ein ESP32-C6 mit kleinem Display, der Countdown, Start, Flaggen und Zieldurchfahrt zeigt. Der Racing Club steuert sie per Bluetooth.
+Eine Startampel für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de): ein ESP32-C6 mit kleinem Display, der Countdown, Start, Flaggen, Rundenzeiten, Platz und Zieldurchfahrt zeigt. Der Racing Club steuert sie per Bluetooth.
 
-<img src="images/starting-light-1.jpg" height="150" /> <img src="images/starting-light-2.jpg" height="150" /> <img src="images/starting-light-3.jpg" height="150" />
+![Startampel mit fünf und mit vier Lampen, gelbe Flagge, Bestzeit, Platz, Ergebnis im Ziel, Frühstart, Leerlauf und Update](docs/screens.png)
 
 ## Was du brauchst
 
