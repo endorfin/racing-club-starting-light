@@ -8,6 +8,7 @@
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
 #include "network.h"
+#include "remote.h"
 #include "signing_key.h"
 
 #define RELEASES "https://github.com/endorfin/racing-club-starting-light/releases"
@@ -227,13 +228,17 @@ static void work(void *unused) {
   uint32_t wait = FIRST_LOOK_MS;
   for (;;) {
     if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait))) {
+      remotePause(true);
       install();
+      remotePause(false);
     } else if (!networkConnected()) {
       wait = NETWORK_MS;
     } else if (!quiet) {
       wait = BUSY_MS;
     } else {
+      remotePause(true);
       wait = look() ? LOOK_MS : RETRY_MS;
+      remotePause(false);
     }
   }
 }

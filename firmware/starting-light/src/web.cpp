@@ -45,6 +45,7 @@ static esp_err_t getStatus(httpd_req_t *request) {
   message["setup"] = snapshot.setup;
   message["race"] = snapshot.race;
   message["bluetooth"] = snapshot.bluetooth;
+  message["remote"] = snapshot.remote;
   message["sdCard"] = snapshot.sdCard;
   message["rotated"] = snapshot.rotated;
   message["brightness"] = snapshot.brightness;

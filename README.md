@@ -84,6 +84,8 @@ Gerätename `Starting-Light`, Nordic-UART-Schema mit eigener UUID-Variante:
 | `CMD_SET_WIFI:<ssid>,<password>` | WLAN setzen                                                                  |
 | `CMD_GET_WEBSOCKET_SERVER`       | WebSocket-Server abfragen                                                    |
 | `CMD_SET_WEBSOCKET_SERVER:<url>` | WebSocket-Server setzen                                                      |
+| `CMD_PAIR_REMOTE`                | Steuerung übers Internet einschalten, Antwort `MSG_PAIR_REMOTE:<Adresse>,<Schlüssel>` |
+| `CMD_FORGET_REMOTE`              | Steuerung übers Internet ausschalten, Adresse und Schlüssel verwerfen        |
 | `CMD_SAVE_SETTINGS`              | Einstellungen speichern                                                      |
 | `CMD_REBOOT`                     | Neu starten                                                                  |
 | `CMD_GET_MAC`                    | Bluetooth-Adresse abfragen                                                   |
@@ -102,6 +104,20 @@ Gerätename `Starting-Light`, Nordic-UART-Schema mit eigener UUID-Variante:
 
 Mit WLAN und SmartRace-WebSocket folgt die Startampel zusätzlich der Startsequenz von SmartRace, Safety-Car, Rennende und Reset. Reißt die Verbindung ab, versucht sie es alle 10 Sekunden neu.
 
+## Steuerung übers Internet
+
+Nach `CMD_PAIR_REMOTE` über Bluetooth verbindet sich die Startampel mit dem Broker `wss://mqtt.carrera-hybrid-racing-club.de`, vorher nie. Anmeldung und Topics beschreibt das README des Brokers. Jeder Browser mit Adresse und Schlüssel darf sie steuern; `CMD_FORGET_REMOTE` sperrt alle aus.
+
+| Topic                         | Inhalt                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `chost/<Adresse>/status`      | `{"online":true,"kind":"starting-light","version":"…"}`, bleibt liegen                   |
+| `chost/<Adresse>/req/<UUID>`  | `{"id":"…","key":"…","command":"CMD_…"}`                                                  |
+| `chost/<Adresse>/res/<UUID>`  | `{"id":"…","message":"MSG_…"}` oder `{"id":"…","error":"key"}`, `"refused"`, `"busy"`     |
+
+Erlaubt sind nur `CMD_STATUS_SET`, `CMD_COUNTDOWN_SET`, `CMD_SET_LAMPS`, `CMD_LAP`, `CMD_SET_IDLE`, `CMD_YELLOW_FLAG`, `CMD_RED_FLAG`, `CMD_FINISH_RACE`, `CMD_FALSE_START`, `CMD_GET_VERSION` und `CMD_PING`. Einstellungen und WLAN-Kennwort gibt es nur über Bluetooth.
+
+Nach einem Befehl ist die Startampel 60 Sekunden lang nicht über Bluetooth zu finden, weil beide sich die Antenne teilen. Wer verbunden bleiben will, schickt öfter `CMD_PING`. Während sie nach einem Update sucht oder eines lädt, ist sie kurz offline.
+
 ## Entwickeln
 
 ### Aufbau
@@ -114,6 +130,7 @@ Mit WLAN und SmartRace-WebSocket folgt die Startampel zusätzlich der Startseque
 | `firmware/starting-light/src/text.*`    | Schrift und Flächen; `fonts.*` erzeugt `tools/fonts.py`   |
 | `firmware/starting-light/src/screens.*` | Alle Bildschirme, die übrigen aus `pictures/`             |
 | `firmware/starting-light/src/network.*` | WLAN, Einrichtungs-WLAN, WLAN über das USB-Kabel          |
+| `firmware/starting-light/src/remote.*`  | Steuerung übers Internet, `remote_rules.*` prüft Befehle und Schlüssel |
 | `firmware/starting-light/src/web.*`     | Die Seite des Geräts und ihre API, Quelle in `page.html`  |
 | `firmware/starting-light/src/update.*`  | Updates übers WLAN, Signaturprüfung, Rückfall             |
 | `firmware/starting-light/partitions.csv`| Speicheraufteilung, endgültig (siehe unten)               |

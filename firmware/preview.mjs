@@ -12,6 +12,7 @@ const base = {
   setup: false,
   race: true,
   bluetooth: true,
+  remote: false,
   sdCard: true,
   rotated: false,
   brightness: 80,

@@ -1,5 +1,6 @@
 #include "../firmware/starting-light/src/lap_screen.h"
 #include "../firmware/starting-light/src/lights.h"
+#include "../firmware/starting-light/src/remote_rules.h"
 #include "../firmware/starting-light/src/update_screen.h"
 #include "../firmware/starting-light/src/version_badge.h"
 
@@ -53,6 +54,25 @@ int main(int count, char **arguments) {
   check(read("0000010", 4) == "RRYG", "CHOST green");
   check(read("11", 5) == "invalid", "too short");
   check(read("11x0000", 5) == "invalid", "not a digit");
+
+  check(remoteAllows("CMD_COUNTDOWN_SET:1000000"), "remote may light the lamps");
+  check(remoteAllows("CMD_LAP:3\t10\t7.123\t\t0\t2\t1\t0"), "remote may show a lap");
+  check(remoteAllows("CMD_FINISH_RACE"), "remote may finish");
+  check(!remoteAllows("CMD_GET_WIFI"), "remote gets no WLAN password");
+  check(!remoteAllows("CMD_GET_CONFIG"), "remote gets no settings");
+  check(!remoteAllows("CMD_PAIR_REMOTE"), "remote gets no key");
+  check(!remoteAllows("CMD_SET_IDLE_X"), "remote needs the whole name");
+  check(!remoteAllows(""), "remote needs a command");
+  check(remoteSameKey("abc", "abc"), "right key");
+  check(!remoteSameKey("abd", "abc") && !remoteSameKey("ab", "abc"), "wrong key");
+  check(!remoteSameKey("", ""), "no key fits nothing");
+  char client[REMOTE_UUID_LENGTH + 1];
+  std::string uuid = "0f8fad5b-d9cb-469f-a165-70867728950e", topic = "chost/a/req/" + uuid;
+  check(remoteClientOf(topic.c_str(), topic.size(), "chost/a", client) && uuid == client, "client of a request");
+  check(!remoteClientOf(topic.c_str(), topic.size() - 1, "chost/a", client), "client cut off");
+  check(!remoteClientOf(topic.c_str(), topic.size(), "chost/b", client), "request to another device");
+  topic.back() = '/';
+  check(!remoteClientOf(topic.c_str(), topic.size(), "chost/a", client), "no slash in a client");
 
   std::string into = count > 1 ? arguments[1] : ".";
   struct { const char *name, *pattern; int count; } scenes[] = {

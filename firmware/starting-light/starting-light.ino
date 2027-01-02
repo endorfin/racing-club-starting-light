@@ -9,6 +9,7 @@
 #include "src/LCD_Image.h"
 #include "src/device.h"
 #include "src/network.h"
+#include "src/remote.h"
 #include "src/screens.h"
 #include "src/update.h"
 #include "src/web.h"
@@ -96,6 +97,9 @@ BLEServer* pServer = NULL;
 BLECharacteristic* pTxCharacteristic = NULL;
 BLECharacteristic* pRxCharacteristic = NULL;
 volatile bool bleConnected = false;
+volatile bool bleAdvertising = false;
+
+String lastResponse = "";
 
 String serialCommandBuffer = "";
 
@@ -116,6 +120,7 @@ void logMsg(const char* format, ...) {
 
 // Antwort loggen und bei BLE-Herkunft zusätzlich an den Client senden
 void respond(const String &response, bool fromBle) {
+  lastResponse = response;
   logMsg("%s", response.c_str());
   if (fromBle) {
     sendBleResponse(response);
@@ -149,6 +154,8 @@ void printCmdList() {
   logMsg(" CMD_SET_LAMPS:<4|5> - Lights of a CHOST (red, red, yellow, green) or five in one color");
   logMsg(" CMD_SET_ROTATION:<0|1> - Rotate display by 180 degrees (1 = USB on the right)");
   logMsg(" CMD_SET_INTERVAL:<3-300> - Seconds until the next sponsor image");
+  logMsg(" CMD_PAIR_REMOTE - Get address and key for control over the internet and switch it on");
+  logMsg(" CMD_FORGET_REMOTE - Switch control over the internet off and drop the key");
   logMsg(" CMD_SET_IDLE - Set status to idle and show idle image");
   logMsg(" CMD_YELLOW_FLAG - Show yellow flag image");
   logMsg(" CMD_RED_FLAG - Show red flag image");
@@ -177,6 +184,19 @@ void sendMacResponse(bool fromBle = false) {
   snprintf(macStr, sizeof(macStr), "%02X%02X%02X%02X%02X%02X",
             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   respond("MSG_GET_MAC:" + String(macStr), fromBle);
+}
+
+void commandPairRemote(bool fromBle = false) {
+  respond("MSG_PAIR_REMOTE:" + remotePair(), fromBle);
+}
+
+void commandForgetRemote(bool fromBle = false) {
+  remoteForget();
+  respond("MSG_FORGET_REMOTE:OK", fromBle);
+}
+
+void commandPing(bool fromBle = false) {
+  respond("MSG_PONG", fromBle);
 }
 
 void commandReboot(bool fromBle = false) {
@@ -349,10 +369,13 @@ void commandLap(const String &fields, bool fromBle = false) {
   respond("MSG_LAP:OK", fromBle);
 }
 
+// Somebody is controlling the starting light right now.
+bool inUse() { return bleConnected || remoteInUse(); }
+
 void followLap() {
   static unsigned long connectedAt = 0;
   unsigned long now = millis();
-  if (bleConnected) connectedAt = now;
+  if (inUse()) connectedAt = now;
   if (lapWaiting && now - lapAt >= LAP_MS) {
     lapWaiting = false;
     lap.placeShown = lap.place;
@@ -387,6 +410,9 @@ static const CmdEntry CMD_TABLE[] = {
   {"CMD_SAVE_SETTINGS", commandSaveSettings},
   {"CMD_GET_VERSION",   sendVersionResponse},
   {"CMD_GET_MAC",       sendMacResponse},
+  {"CMD_PAIR_REMOTE",   commandPairRemote},
+  {"CMD_FORGET_REMOTE", commandForgetRemote},
+  {"CMD_PING",          commandPing},
   {"CMD_SET_IDLE",      commandSetIdle},
   {"CMD_YELLOW_FLAG",   yellowFlag},
   {"CMD_RED_FLAG",      redFlag},
@@ -455,6 +481,7 @@ class MyServerCallbacks: public BLEServerCallbacks {
       bleConnected = false;
       logMsg("BLE: client disconnected");
       pServer->startAdvertising(); // Restart advertising on disconnect
+      bleAdvertising = true;
     }
 };
 
@@ -548,8 +575,18 @@ void initBLE() {
   pAdvertising->setMinPreferred(0x06);
   pAdvertising->setMaxPreferred(0x12);
   BLEDevice::startAdvertising();
+  bleAdvertising = true;
 
   logMsg("BLE: initialized and advertising");
+}
+
+// Bluetooth shares the antenna with the WLAN and slows commands over the internet down.
+void followBluetooth() {
+  bool wanted = !remoteInUse();
+  if (bleConnected || wanted == bleAdvertising) return;
+  bleAdvertising = wanted;
+  if (wanted) BLEDevice::startAdvertising();
+  else BLEDevice::stopAdvertising();
 }
 
 bool sdCardPresent = false;
@@ -637,6 +674,7 @@ void publishSnapshot() {
   snapshot.setup = networkSetupOpen();
   snapshot.race = websocketClient != nullptr && websocketClient->available();
   snapshot.bluetooth = bleConnected;
+  snapshot.remote = remoteConnected();
   snapshot.sdCard = sdCardPresent;
   snapshot.rotated = displayRotated;
   snapshot.brightness = backlightLevel;
@@ -677,6 +715,7 @@ void setup() {
   deviceBegin();
   networkBegin(wifiSsid, wifiPassword, wifiHostname, saveNetwork);
   webBegin(VERSION);
+  remoteBegin(VERSION);
   updateBegin(VERSION);
   initBLE();
   publishSnapshot();
@@ -743,6 +782,8 @@ bool followUpdate(bool resting) {
 void loop() {
   processSerialCommands();
   processBleCommands();
+  processRemoteCommands();
+  followBluetooth();
   processActions();
   followLap();
   followNetwork();
@@ -769,12 +810,13 @@ void loop() {
   }
 
   static bool wasConnected = false;
-  if (currentStatus != "idle" || bleConnected != wasConnected) idleStartTime = now;
-  wasConnected = bleConnected;
+  bool connected = inUse();
+  if (currentStatus != "idle" || connected != wasConnected) idleStartTime = now;
+  wasConnected = connected;
   bool resting = now - idleStartTime >= IDLE_MS;
 
   if (!followUpdate(resting)) {
-    if (!resting || !bleConnected) {
+    if (!resting || !connected) {
       sponsorShown = false;
     } else if (now - sponsorAt >= sponsorInterval * 1000UL) {
       sponsorAt = now;
@@ -818,6 +860,16 @@ void processBleCommands() {
     if (command.length() > 0) {
       processCommands(command, true);
     }
+  }
+}
+
+void processRemoteCommands() {
+  remoteLoop();
+  RemoteCommand command;
+  while (remoteTake(command)) {
+    lastResponse = "";
+    processCommands(command.text);
+    remoteAnswer(command, lastResponse);
   }
 }
 

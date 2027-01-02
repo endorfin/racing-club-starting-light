@@ -10,6 +10,7 @@ struct DeviceSnapshot {
   bool setup;
   bool race;
   bool bluetooth;
+  bool remote;
   bool sdCard;
   bool rotated;
   uint8_t brightness;
