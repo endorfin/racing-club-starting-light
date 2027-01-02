@@ -13,13 +13,15 @@
 
 #define SETUP_AFTER_MS 30000
 #define TRIAL_MS 30000
+#define STUCK_MS 20000
 #define TRIAL_FAILURES 3
 #define LINE_MAX 400
 
 static String ssid;
 static String password;
 static NetworkSaved saved;
-static uint32_t startedAt;
+static volatile uint32_t offlineSince;
+static volatile uint32_t triedAt;
 static volatile bool connected;
 static volatile bool gotIp;
 static char ip[16] = "";
@@ -62,6 +64,8 @@ static void onEvent(arduino_event_id_t event, arduino_event_info_t info) {
     gotIp = true;
     if (trial.running) trial.joined = true;
   } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    triedAt = millis();
+    if (connected) offlineSince = triedAt;
     connected = false;
     int reason = info.wifi_sta_disconnected.reason;
     // Leaving the old WLAN for the trial is no failure of the new one.
@@ -148,6 +152,7 @@ static void tryNetwork(const String &wantedSsid, const String &wantedPassword) {
 
 static void failTrial() {
   trial.running = false;
+  offlineSince = millis();
   WiFi.disconnect();
   if (!ssid.isEmpty()) WiFi.begin(ssid.c_str(), password.c_str());
   printf("CONFIG: failed %s\r\n", why(trial.reason));
@@ -176,9 +181,19 @@ void networkBegin(const String &wantedSsid, const String &wantedPassword, const 
   WiFi.mode(WIFI_STA);
   esp_wifi_set_country_code("DE", true);
   WiFi.setSleep(false);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   if (!ssid.isEmpty()) WiFi.begin(ssid.c_str(), password.c_str());
-  startedAt = millis();
+  offlineSince = triedAt = millis();
   startListening();
+}
+
+// After some failures the WiFi library gives up for good.
+static void retryWhenStuck() {
+  uint32_t last = triedAt;
+  if (connected || trial.running || ssid.isEmpty() || millis() - last < STUCK_MS) return;
+  triedAt = millis();
+  WiFi.disconnect();
+  WiFi.begin(ssid.c_str(), password.c_str());
 }
 
 void networkLoop() {
@@ -196,9 +211,11 @@ void networkLoop() {
       failTrial();
     }
   }
-  bool waitedLongEnough = ssid.isEmpty() || millis() - startedAt > SETUP_AFTER_MS;
+  uint32_t since = offlineSince;
+  bool waitedLongEnough = ssid.isEmpty() || millis() - since > SETUP_AFTER_MS;
   if (!connected && !setupOpen && !trial.running && waitedLongEnough) openSetup();
   if (configLines) takeConfigLine();
+  retryWhenStuck();
 }
 
 bool networkConnected() { return connected; }
