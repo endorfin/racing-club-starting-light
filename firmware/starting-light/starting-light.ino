@@ -40,6 +40,7 @@ using namespace websockets;
 
 #define IDLE_MS 30000
 #define UPDATE_NOTICE_MS 10000
+#define LAP_MS 2000
 
 #define WEBSOCKET_PING_INTERVAL 5000
 #define WEBSOCKET_RECONNECT_INTERVAL 10000
@@ -53,6 +54,13 @@ using namespace websockets;
 Preferences preferences;
 
 int lampCount = LAMPS_MAX;
+
+LapView lap = {};
+unsigned long lapAt = 0;
+// A result waits for the flag of CMD_FINISH_RACE.
+bool resultWaiting = false;
+// After a pause the green light stays for a moment before the lap returns.
+bool lapWaiting = false;
 
 String currentStatus = "idle";
 unsigned long idleStartTime = 0;
@@ -146,6 +154,7 @@ void printCmdList() {
   logMsg(" CMD_RED_FLAG - Show red flag image");
   logMsg(" CMD_FINISH_RACE - Show finish race image");
   logMsg(" CMD_FALSE_START - Show false start image");
+  logMsg(" CMD_LAP:<lap>\\t<rounds>\\t<time>\\t<note>\\t<best>\\t<place>\\t<trend>\\t<finished> - Show a lap, then the place");
   logMsg("############################");
 }
 
@@ -256,6 +265,8 @@ void commandSetStatus(String status, bool fromBle = false) {
 
   if (isValidStatus(status)) {
     currentStatus = status;
+    lapWaiting = false;
+    if (status != "ended") resultWaiting = false;
 
     if (status == "idle") {
       lampCount = LAMPS_MAX;
@@ -304,6 +315,56 @@ void commandFalseStart(bool fromBle = false) {
   commandSetStatus("prepare_for_start", fromBle);
   screenShow(Screen::FalseStart);
   respond("MSG_FALSE_START:OK", fromBle);
+}
+
+void showLap() {
+  resultWaiting = false;
+  lap.placeShown = false;
+  lapAt = millis();
+  screenLap(lap);
+}
+
+void commandLap(const String &fields, bool fromBle = false) {
+  LapView next;
+  if (!lapRead(fields.c_str(), next)) {
+    respond("MSG_LAP:INVALID", fromBle);
+    return;
+  }
+  bool shown = screenIs(Screen::Lap);
+  bool flagged = screenIs(Screen::Finish) || (shown && lap.finished);
+  commandSetStatus(next.finished ? "ended" : "running", fromBle);
+
+  if (shown && lapSame(lap, next)) {
+    next.placeShown = lap.placeShown && next.place;
+    lap = next;
+    screenLap(lap);
+  } else {
+    bool resumed = screenIs(Screen::Lights) && !next.finished && lapSame(lap, next);
+    lap = next;
+    lapAt = millis();
+    if (next.finished && !flagged) resultWaiting = true;
+    else if (resumed) lapWaiting = true;
+    else showLap();
+  }
+  respond("MSG_LAP:OK", fromBle);
+}
+
+void followLap() {
+  static unsigned long connectedAt = 0;
+  unsigned long now = millis();
+  if (bleConnected) connectedAt = now;
+  if (lapWaiting && now - lapAt >= LAP_MS) {
+    lapWaiting = false;
+    lap.placeShown = lap.place;
+    screenLap(lap);
+  }
+  if (!screenIs(Screen::Lap)) return;
+  if (now - connectedAt >= IDLE_MS && now - lapAt >= IDLE_MS) {
+    commandSetIdle();
+  } else if (!lap.placeShown && lap.place && now - lapAt >= LAP_MS) {
+    lap.placeShown = true;
+    screenLap(lap);
+  }
 }
 
 void yellowFlag(bool fromBle = false);
@@ -356,6 +417,11 @@ void processCommands(String command, bool fromBle = false) {
 
   if (command.startsWith("CMD_SET_LAMPS:")) {
     commandSetLamps(commandPayload(command), fromBle);
+    return;
+  }
+
+  if (command.startsWith("CMD_LAP:")) {
+    commandLap(command.substring(strlen("CMD_LAP:")), fromBle);
     return;
   }
 
@@ -677,6 +743,7 @@ void loop() {
   processSerialCommands();
   processBleCommands();
   processActions();
+  followLap();
   followNetwork();
   unsigned long now = millis();
 
@@ -846,9 +913,11 @@ void redFlag(bool fromBle) {
 }
 
 void finishRace(bool fromBle) {
+  bool result = resultWaiting || (screenIs(Screen::Lap) && lap.finished);
   screenShow(Screen::FinishFlag);
   delay(1000);
-  screenShow(Screen::Finish);
+  if (result) showLap();
+  else screenShow(Screen::Finish);
 }
 
 void handleWebsocketEvent(String type, JsonDocument doc) {

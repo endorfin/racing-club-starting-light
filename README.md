@@ -92,6 +92,7 @@ Gerätename `Starting-Light`, Nordic-UART-Schema mit eigener UUID-Variante:
 | `CMD_COUNTDOWN_SET:<pattern>`    | Lampen setzen, 7-stelliges Muster, z. B. `1111100`                           |
 | `CMD_SET_LAMPS:<4\|5>`            | `4` = Ampel des CHOST: Rot, Rot, Gelb, Grün, jede bleibt an; `5` = fünf in einer Farbe; `idle` stellt auf `5` |
 | `CMD_FALSE_START`                | Frühstart zeigen                                                             |
+| `CMD_LAP:<Runde>⇥<Runden>⇥<Zeit>⇥<Hinweis>⇥<Bestzeit>⇥<Platz>⇥<Trend>⇥<Ziel>` | Rundenzeit zeigen, nach 2 Sekunden den Platz; `⇥` ist ein Tabulator. Runden und Platz `0` = ohne, Bestzeit und Ziel `0` oder `1`, Trend `1` = gewonnen, `-1` = verloren; Zeit bis 12, Hinweis bis 16 Byte, Hinweis in Großbuchstaben. Mit Ziel `1` erscheint es nach der Flagge von `CMD_FINISH_RACE` |
 | `CMD_SET_ROTATION:<0\|1>`        | Display um 180° drehen, `1` = USB-Anschluss rechts                           |
 | `CMD_SET_INTERVAL:<3–300>`       | Sekunden bis zum nächsten Werbebild                                          |
 | `CMD_SET_IDLE`                   | Zurück in den Ruhezustand                                                    |
@@ -109,6 +110,8 @@ Mit WLAN und SmartRace-WebSocket folgt die Startampel zusätzlich der Startseque
 | --------------------------------------- | --------------------------------------------------------- |
 | `firmware/starting-light/*.ino`         | Anzeige, Bluetooth, WebSocket                             |
 | `firmware/starting-light/src/lights.*`  | Zeichnet die Lampen                                       |
+| `firmware/starting-light/src/lap_screen.*` | Zeichnet Rundenzeit und Platz                         |
+| `firmware/starting-light/src/text.*`    | Schrift und Flächen; `fonts.*` erzeugt `tools/fonts.py`   |
 | `firmware/starting-light/src/screens.*` | Alle Bildschirme, die übrigen aus `pictures/`             |
 | `firmware/starting-light/src/network.*` | WLAN, Einrichtungs-WLAN, WLAN über das USB-Kabel          |
 | `firmware/starting-light/src/web.*`     | Die Seite des Geräts und ihre API, Quelle in `page.html`  |
@@ -127,7 +130,7 @@ esptool.py --chip esp32c6 write_flash 0x0 dist/starting-light-setup.bin
 
 Braucht `arduino-cli`. Core- und Bibliotheksversionen stehen fest in `build.sh`. Es erzeugt aus `page.html`, `pictures/` und dem öffentlichen Schlüssel die Header `src/page.h`, `src/pictures.h` und `src/signing_key.h`; ohne `build.sh` baut der Sketch nicht.
 
-`./test.sh` prüft die Ampelmuster und zeichnet sie nach `build/test/`, ohne Board.
+`./test.sh` prüft Ampelmuster und Rundendaten und zeichnet alle Bildschirme nach `build/test/`, ohne Board.
 
 `node firmware/preview.mjs` zeigt die Seite des Geräts ohne Gerät unter <http://127.0.0.1:4752>, `?state=wifi`, `update`, `loading`, `failed`, `card`, `race`, `down` wählen Zustände.
 

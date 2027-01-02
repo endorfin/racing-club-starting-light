@@ -1,16 +1,25 @@
-"""Draws the letters of the update screens into src/fonts.h: four bits per pixel, column by column, since the panel lies on its side.
+"""Draws the letters of the screens into src/fonts.cpp and src/fonts.h: column by column, since the panel lies on its side.
+A byte is a run of up to 16 equal pixels: its length minus one, then the shade from 0 to 15.
 Needs Helvetica Neue of macOS, so the result is committed.
 Run: uv run --no-project --with pillow tools/fonts.py"""
 import os
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'starting-light', 'src', 'fonts.h')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware', 'starting-light', 'src', 'fonts')
 TTC = '/System/Library/Fonts/HelveticaNeue.ttc'
 FACE = next(i for i in range(20) if ImageFont.truetype(TTC, 20, index=i).getname()[1] == 'Condensed Bold')
 DIGITS = '0123456789'
-SIZES = {'small': (22, 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ.,%/' + DIGITS), 'large': (50, 'ADEFHLNPRSTU.' + DIGITS), 'huge': (96, '%' + DIGITS)}
+SIZES = {
+    'small': (22, 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ.,%/' + DIGITS),
+    'label': (25, 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ.,:+/' + DIGITS),
+    'large': (50, 'ADEFHLNPRSTU.,:' + DIGITS),
+    'long': (86, '.,:' + DIGITS),
+    'huge': (96, '%' + DIGITS),
+    'time': (106, ',' + DIGITS),
+    'place': (150, DIGITS),
+}
 
-lines = ['#pragma once', '#include "text.h"', '']
+lines, names = ['#include "fonts.h"', ''], []
 for name, (size, chars) in SIZES.items():
     font = ImageFont.truetype(TTC, size, index=FACE)
     top = min(font.getbbox(c)[1] for c in chars)
@@ -23,11 +32,17 @@ for name, (size, chars) in SIZES.items():
         image = Image.new('L', (width, height + height % 2))
         ImageDraw.Draw(image).text((-left, -top), c, 255, font=font)
         glyphs.append(f'{{{ord(c)}, {width}, {len(data)}}}')
-        for x in range(width):
-            column = [image.getpixel((x, y)) // 16 for y in range(image.height)]
-            data += [column[i] << 4 | column[i + 1] for i in range(0, len(column), 2)]
-    lines += [f'static const uint8_t {name}_bits[] = {{{",".join(map(str, data))}}};',
+        pixels = [image.getpixel((x, y)) // 16 for x in range(width) for y in range(image.height)]
+        while pixels:
+            run = 1
+            while run < min(16, len(pixels)) and pixels[run] == pixels[0]:
+                run += 1
+            data.append(run - 1 << 4 | pixels[0])
+            pixels = pixels[run:]
+    lines += [f'static const uint8_t {name}_runs[] = {{{",".join(map(str, data))}}};',
               f'static const Glyph {name}_glyphs[] = {{{", ".join(glyphs)}}};',
-              f'static const Font FONT_{name} = {{{height + height % 2}, {len(glyphs)}, {name}_glyphs, {name}_bits}};', '']
+              f'const Font FONT_{name} = {{{height + height % 2}, {len(glyphs)}, {name}_glyphs, {name}_runs}};', '']
+    names.append(f'extern const Font FONT_{name};')
     print(name, height, len(data), 'bytes')
-open(OUT, 'w').write('\n'.join(lines))
+open(OUT + '.cpp', 'w').write('\n'.join(lines))
+open(OUT + '.h', 'w').write('\n'.join(['#pragma once', '#include "text.h"', '', *names, '']))

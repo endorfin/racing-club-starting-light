@@ -9,6 +9,8 @@ static Screen shown = Screen::None;
 static Lights shownLights;
 static UpdateView wantedUpdate;
 static UpdateView shownUpdate;
+static LapView wantedLap;
+static LapView shownLap;
 
 static void setLed(Lamp color) {
   // This LED takes green before red.
@@ -23,25 +25,14 @@ static void setLed(Lamp color) {
 
 static void drawRow(int y, uint16_t *row) { LCD_addWindow(0, y, PANEL_WIDTH - 1, y, row); }
 
-static void drawLights() {
-  uint16_t row[PANEL_WIDTH], before[PANEL_WIDTH];
+template <typename View>
+static void drawView(void (*fill)(const View &, int, uint16_t *), const View &view, const View &before, bool redraw) {
+  uint16_t row[PANEL_WIDTH], old[PANEL_WIDTH];
   for (int y = 0; y < PANEL_HEIGHT; y++) {
-    lightsRow(wantedLights, y, row);
-    if (shown == Screen::Lights) {
-      lightsRow(shownLights, y, before);
-      if (memcmp(row, before, sizeof row) == 0) continue;
-    }
-    drawRow(y, row);
-  }
-}
-
-static void drawUpdate() {
-  uint16_t row[PANEL_WIDTH], before[PANEL_WIDTH];
-  for (int y = 0; y < PANEL_HEIGHT; y++) {
-    updateRow(wantedUpdate, y, row);
-    if (shown == Screen::Update) {
-      updateRow(shownUpdate, y, before);
-      if (memcmp(row, before, sizeof row) == 0) continue;
+    fill(view, y, row);
+    if (!redraw) {
+      fill(before, y, old);
+      if (memcmp(row, old, sizeof row) == 0) continue;
     }
     drawRow(y, row);
   }
@@ -74,7 +65,7 @@ static void draw() {
   switch (wanted) {
     case Screen::None: return;
     case Screen::Lights:
-      drawLights();
+      drawView(lightsRow, wantedLights, shownLights, shown != Screen::Lights);
       setLed(lastLitColor(wantedLights));
       break;
     case Screen::FinishFlag:
@@ -102,10 +93,15 @@ static void draw() {
       setLed(Lamp::Blue);
       break;
     case Screen::Update:
-      drawUpdate();
+      drawView(updateRow, wantedUpdate, shownUpdate, shown != Screen::Update);
       setLed(wantedUpdate.stage == UpdateStage::Failed  ? Lamp::Red
              : wantedUpdate.stage == UpdateStage::Offer ? Lamp::Blue
                                                         : Lamp::Green);
+      break;
+    case Screen::Lap:
+      drawView(lapRow, wantedLap, shownLap, shown != Screen::Lap);
+      if (wantedLap.best) setLed(Lamp::Green);
+      else rgbLedWrite(RGB_LED_PIN, 255, 255, 255);
       break;
     case Screen::Setup:
       PICTURE(PICTURE_ap_mode);
@@ -115,6 +111,7 @@ static void draw() {
   shown = wanted;
   shownLights = wantedLights;
   shownUpdate = wantedUpdate;
+  shownLap = wantedLap;
 }
 
 void screenLights(const Lights &lights) {
@@ -126,6 +123,12 @@ void screenLights(const Lights &lights) {
 void screenUpdate(const UpdateView &view) {
   wanted = Screen::Update;
   wantedUpdate = view;
+  draw();
+}
+
+void screenLap(const LapView &view) {
+  wanted = Screen::Lap;
+  wantedLap = view;
   draw();
 }
 

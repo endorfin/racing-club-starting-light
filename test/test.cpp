@@ -1,3 +1,4 @@
+#include "../firmware/starting-light/src/lap_screen.h"
 #include "../firmware/starting-light/src/lights.h"
 #include "../firmware/starting-light/src/update_screen.h"
 
@@ -68,6 +69,32 @@ int main(int count, char **arguments) {
                         {UpdateStage::Failed, 0, "3.2.0"}};
   for (int i = 0; i < 5; i++) {
     draw(into + "/update_" + std::to_string(i) + ".ppm", [&](int y, uint16_t *row) { updateRow(views[i], y, row); });
+  }
+
+  LapView lap;
+  check(lapRead("4\t10\t8,388\tBESTZEIT\t1\t12\t-1\t0", lap), "lap");
+  check(lap.lap == 4 && lap.rounds == 10 && lap.best && lap.place == 12 && lap.trend == -1 && !lap.finished, "lap fields");
+  check(!strcmp(lap.time, "8,388") && !strcmp(lap.note, "BESTZEIT") && !lap.placeShown, "lap texts");
+  check(lapRead("1\t0\t8,388\t\t0\t0\t0\t0", lap), "lap without note and place");
+  check(!lapRead("", lap), "empty lap");
+  check(!lapRead("4\t10\t8,388\tBESTZEIT\t1\t2\t0", lap), "field missing");
+  check(!lapRead("4\t10\t8,388\tBESTZEIT\t1\t2\t0\t0\t0", lap), "field too many");
+  check(!lapRead("4\t10\t\tBESTZEIT\t1\t2\t0\t0", lap), "no time");
+  check(!lapRead("4\t10\t1234567890123\t\t1\t2\t0\t0", lap), "time too long");
+  check(!lapRead("4\t10\t8,388\t12345678901234567\t1\t2\t0\t0", lap), "note too long");
+  check(!lapRead("x\t10\t8,388\t\t1\t2\t0\t0", lap), "lap not a number");
+  check(!lapRead("4\t10\t8,388\t\t1\t2\t2\t0", lap), "unknown trend");
+
+  const char *laps[] = {"3\t10\t8,912\t+0,524\t0\t2\t0\t0", "4\t10\t8,388\tBESTZEIT\t1\t1\t1\t0",
+                        "5\t10\t1:02,417\t+54,029\t0\t12\t-1\t0", "10\t10\t11:27,4\tBESTE 8,388\t0\t1\t0\t1",
+                        "11\t0\t12:38,612\tBESTE RUNDE\t0\t0\t0\t0"};
+  for (int i = 0; i < 5; i++) {
+    check(lapRead(laps[i], lap), laps[i]);
+    for (bool place : {false, true}) {
+      lap.placeShown = place;
+      draw(into + "/lap_" + std::to_string(i) + (place ? "_place" : "_time") + ".ppm",
+           [&](int y, uint16_t *row) { lapRow(lap, y, row); });
+    }
   }
   puts(failures ? "failed" : "ok");
   return failures > 0;
